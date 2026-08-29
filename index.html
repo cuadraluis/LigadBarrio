@@ -216,15 +216,18 @@
   .racha__x--E{background:var(--tinta-suave)}
   .racha__x--P{background:var(--rojo)}
 
-  /* En pantalla angosta se ocultan las columnas de detalle: nada de scroll lateral */
+  /* Resumida: en pantalla angosta se ocultan las columnas de detalle y no hay
+     scroll lateral. Completa: se ven todas y la tabla se desplaza de costado. */
   @media (max-width:600px){
-    table thead th:nth-child(4),table tbody td:nth-child(4),
-    table thead th:nth-child(5),table tbody td:nth-child(5),
-    table thead th:nth-child(6),table tbody td:nth-child(6),
-    table thead th:nth-child(7),table tbody td:nth-child(7),
-    table thead th:nth-child(8),table tbody td:nth-child(8),
-    table thead th:nth-child(11),table tbody td:nth-child(11){display:none}
+    .tabla--resumen thead th:nth-child(4),.tabla--resumen tbody td:nth-child(4),
+    .tabla--resumen thead th:nth-child(5),.tabla--resumen tbody td:nth-child(5),
+    .tabla--resumen thead th:nth-child(6),.tabla--resumen tbody td:nth-child(6),
+    .tabla--resumen thead th:nth-child(7),.tabla--resumen tbody td:nth-child(7),
+    .tabla--resumen thead th:nth-child(8),.tabla--resumen tbody td:nth-child(8),
+    .tabla--resumen thead th:nth-child(11),.tabla--resumen tbody td:nth-child(11){display:none}
   }
+  .tabla--completa table{min-width:600px}
+  .tabla--completa .celda-equipo{position:sticky;left:0;background:var(--sup);z-index:1}
 
   /* ---------- Calendario ---------- */
   .jornada{margin-bottom:20px}
@@ -444,22 +447,35 @@
   }
   .fondo[hidden]{display:none}
   .hoja{
-    background:var(--fondo);width:100%;max-width:560px;max-height:92vh;overflow-y:auto;
-    border-radius:20px 20px 0 0;padding:8px 16px 28px;
+    background:var(--fondo);width:100%;max-width:560px;overflow-y:auto;
+    /* dvh mide el alto realmente visible: con vh la hoja se metía bajo la
+       barra de direcciones del navegador móvil y comía la cabecera */
+    max-height:88vh;
+    max-height:88dvh;
+    overscroll-behavior:contain;
+    border-radius:20px 20px 0 0;
+    padding:0 16px calc(28px + env(safe-area-inset-bottom, 0px));
     box-shadow:var(--sombra-alta);
     animation:subir .22s cubic-bezier(.32,.72,0,1);
   }
   @keyframes subir{from{transform:translateY(14px);opacity:.6}to{transform:none;opacity:1}}
   .hoja::before{
     content:'';display:block;width:38px;height:4px;border-radius:2px;
-    background:var(--linea);margin:0 auto 12px;
+    background:var(--linea);margin:8px auto 4px;
   }
   @media(min-width:600px){
     .fondo{align-items:center;padding:20px}
-    .hoja{border-radius:var(--r);padding-top:16px}
+    .hoja{border-radius:var(--r);max-height:90dvh}
+    .hoja__cab{padding-top:16px}
     .hoja::before{display:none}
   }
-  .hoja__cab{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:10px}
+  /* La cabecera queda fija arriba: el título y "Cerrar" siempre a la vista */
+  .hoja__cab{
+    position:sticky;top:0;z-index:3;
+    display:flex;justify-content:space-between;align-items:center;gap:10px;
+    background:var(--fondo);
+    margin:0 -16px 16px;padding:8px 16px 12px;
+  }
   .hoja__tit{font-size:19px;font-weight:700;letter-spacing:-.02em;margin:0}
 
   .fecha-partido{margin-bottom:18px;padding-bottom:16px;border-bottom:1px solid var(--linea)}
@@ -613,6 +629,7 @@
     <button class="nav__btn" role="tab" data-tab="tarjetas" aria-selected="false">Tarjetas</button>
     <button class="nav__btn" role="tab" data-tab="jugadores" aria-selected="false">Jugadores</button>
     <button class="nav__btn" role="tab" data-tab="equipos" aria-selected="false">Equipos</button>
+    <button class="nav__btn" role="tab" data-tab="ajustes" aria-selected="false">Ajustes</button>
   </nav>
   <button class="tema-btn" id="btnTema" type="button">Auto</button>
   </div>
@@ -624,6 +641,7 @@
   <section class="panel" id="panel-tarjetas" role="tabpanel" hidden></section>
   <section class="panel" id="panel-jugadores" role="tabpanel" hidden></section>
   <section class="panel" id="panel-equipos" role="tabpanel" hidden></section>
+  <section class="panel" id="panel-ajustes" role="tabpanel" hidden></section>
 
 </div>
 
@@ -687,7 +705,7 @@
     jornadas: [],
     logo: '',
     fase: null,
-    config: {maxJugadores: 6, amarillasSuspension: 3, edadMaxima: 0, tema: 'auto'}
+    config: {maxJugadores: 6, amarillasSuspension: 3, edadMaxima: 0, tema: 'auto', ligaIdaVuelta: true}
   };
   var pestana = 'tabla';
   var editando = null;
@@ -774,7 +792,9 @@
     return r;
   }
 
-  /* ============ Calendario ida y vuelta ============ */
+  /* ============ Calendario ============ */
+  function ligaEsIdaVuelta(){ return estado.config.ligaIdaVuelta !== false; }
+
   function generarCalendario(){
     var ids = estado.equipos.map(function(e){ return e.id; });
     if (ids.length < 2) return [];
@@ -800,11 +820,13 @@
     ida.forEach(function(ps, i){
       jornadas.push({numero: i+1, vuelta: 1, partidos: ps.map(nuevoPartido)});
     });
-    ida.forEach(function(ps, i){
-      jornadas.push({numero: rondas + i + 1, vuelta: 2, partidos: ps.map(function(m){
-        return nuevoPartido({localId: m.visitanteId, visitanteId: m.localId});
-      })});
-    });
+    if (ligaEsIdaVuelta()){
+      ida.forEach(function(ps, i){
+        jornadas.push({numero: rondas + i + 1, vuelta: 2, partidos: ps.map(function(m){
+          return nuevoPartido({localId: m.visitanteId, visitanteId: m.localId});
+        })});
+      });
+    }
     return jornadas;
   }
   function nuevoPartido(m){
@@ -1115,7 +1137,8 @@
     document.getElementById('panel-tarjetas').innerHTML = vistaTarjetas();
     document.getElementById('panel-equipos').innerHTML = vistaEquipos();
     document.getElementById('panel-jugadores').innerHTML = vistaJugadores();
-    ['tabla','calendario','fase','goleadores','tarjetas','jugadores','equipos'].forEach(function(t){
+    document.getElementById('panel-ajustes').innerHTML = vistaAjustes();
+    ['tabla','calendario','fase','goleadores','tarjetas','jugadores','equipos','ajustes'].forEach(function(t){
       document.getElementById('panel-'+t).hidden = (t !== pestana);
     });
     document.querySelectorAll('.nav__btn').forEach(function(b){
@@ -1185,9 +1208,87 @@
     aplicarTema(); guardar();
   }
 
+  function vistaAjustes(){
+    var tope = estado.config.maxJugadores;
+    var edadMax = estado.config.edadMaxima || 0;
+    var umbral = estado.config.amarillasSuspension || 3;
+    var idaVuelta = ligaEsIdaVuelta();
+    var hayResultados = todosPartidos().some(function(x){ return x.partido.jugado; });
+
+    var html = '<p class="rotulo">Plantillas</p>'+
+      '<div class="ajustes">'+
+        '<div class="ajuste">'+
+          '<label class="ajuste__etq" for="selCupo">Jugadores por equipo</label>'+
+          '<select id="selCupo">'+
+            [5,6,7,8,10,12,15,18,20].map(function(n){
+              return '<option value="'+n+'"'+(n===tope?' selected':'')+'>'+n+'</option>';
+            }).join('')+
+          '</select>'+
+        '</div>'+
+        '<div class="ajuste">'+
+          '<label class="ajuste__etq" for="selEdadMax">Edad máxima</label>'+
+          '<select id="selEdadMax">'+
+            edadesTope().map(function(n){
+              return '<option value="'+n+'"'+(n===edadMax?' selected':'')+'>'+n+' años</option>';
+            }).join('')+
+            '<option value="0"'+(!edadMax?' selected':'')+'>Sin límite</option>'+
+          '</select>'+
+        '</div>'+
+      '</div>';
+    if (edadMax){
+      html += '<p class="nota">Nadie mayor de '+edadMax+' años puede inscribirse.</p>';
+    }
+
+    html += '<p class="rotulo" style="margin-top:22px">Formato de la competencia</p>'+
+      '<div class="ajustes">'+
+        '<div class="ajuste">'+
+          '<label class="ajuste__etq" for="selLigaIV">Liga regular</label>'+
+          '<select id="selLigaIV">'+
+            '<option value="0"'+(idaVuelta?'':' selected')+'>Solo ida</option>'+
+            '<option value="1"'+(idaVuelta?' selected':'')+'>Ida y vuelta</option>'+
+          '</select>'+
+        '</div>'+
+        '<div class="ajuste">'+
+          '<label class="ajuste__etq" for="selIdaVuelta">Semifinales</label>'+
+          '<select id="selIdaVuelta">'+
+            '<option value="0"'+(estado.config.faseIdaVuelta?'':' selected')+'>Partido único</option>'+
+            '<option value="1"'+(estado.config.faseIdaVuelta?' selected':'')+'>Ida y vuelta</option>'+
+          '</select>'+
+        '</div>'+
+        '<div class="ajuste ajuste--ancho">'+
+          '<label class="ajuste__etq" for="selUmbral">Amarillas acumuladas para suspender a un jugador</label>'+
+          '<select id="selUmbral">'+
+            [2,3,4,5].map(function(n){
+              return '<option value="'+n+'"'+(n===umbral?' selected':'')+'>'+n+' amarillas</option>';
+            }).join('')+
+          '</select>'+
+        '</div>'+
+      '</div>'+
+      '<p class="nota">La final siempre se juega a partido único. '+
+      (estado.jornadas.length
+        ? 'Cambiar el formato de la liga no toca el calendario actual: aplica cuando lo regenerés desde <strong>Calendario</strong>.'
+        : 'El formato de la liga se aplica al generar el calendario.')+'</p>';
+
+    html += '<p class="rotulo" style="margin-top:22px">Respaldo</p>'+
+      '<p class="nota">Los datos viven en este navegador. Descargá un respaldo para no perderlos '+
+      'y cargalo en otro dispositivo cuando quieras.</p>'+
+      '<div class="fila">'+
+        '<button class="btn btn--fantasma" data-accion="exportar">Descargar respaldo</button>'+
+        '<button class="btn btn--fantasma" data-accion="importar">Cargar respaldo</button>'+
+      '</div>';
+
+    html += '<div class="barra-acciones">'+
+      '<button class="btn btn--peligro" data-accion="reiniciar">Borrar todo</button>'+
+    '</div>'+
+    '<p class="nota nota--reprog">«Borrar todo» elimina equipos, jugadores, calendario y resultados. '+
+    (hayResultados ? 'Ya tenés resultados cargados: descargá un respaldo antes.' : 'No se puede deshacer.')+'</p>';
+
+    return html;
+  }
+
   function vistaTabla(){
     if (estado.equipos.length < 2){
-      return '<p class="nota">Primero registra los equipos. Con 2 o más puedes generar el calendario.</p>';
+      return '<p class="nota">Primero registrá los equipos en <strong>Equipos</strong>. Con 2 o más podés generar el calendario.</p>';
     }
     var t = calcularTabla();
     var filas = t.map(function(f, i){
@@ -1205,13 +1306,23 @@
       '</tr>';
     }).join('');
 
+    var completa = !!estado.config.tablaCompleta;
+
     return '<p class="rotulo">Clasificación</p>'+
-      '<div class="tarjeta tabla-scroll"><table>'+
+      '<div class="chips">'+
+        '<button class="chip" data-vista-tabla="resumen" aria-pressed="'+(!completa)+'">Resumida</button>'+
+        '<button class="chip" data-vista-tabla="completa" aria-pressed="'+completa+'">Completa</button>'+
+      '</div>'+
+      '<div class="tarjeta tabla-scroll '+(completa ? 'tabla--completa' : 'tabla--resumen')+'"><table>'+
       '<thead><tr><th></th><th>Equipo</th><th>PJ</th><th>G</th><th>E</th><th>P</th>'+
       '<th>GF</th><th>GC</th><th>DG</th><th>PTS</th><th>Últimos 5</th></tr></thead>'+
       '<tbody>'+filas+'</tbody></table></div>'+
-      '<p class="nota">Orden: puntos, enfrentamiento directo, diferencia de goles y goles a favor. '+
-      'Victoria 3, empate 1, derrota 0.</p>'+
+      '<p class="nota">'+
+        (completa
+          ? 'Deslizá la tabla de costado para ver todas las columnas. '
+          : 'La vista resumida muestra PJ, DG y PTS; en «Completa» están todas las columnas. ')+
+        'Orden: puntos, enfrentamiento directo, diferencia de goles y goles a favor. '+
+        'Victoria 3, empate 1, derrota 0.</p>'+
       '<div class="barra-acciones">'+
         '<button class="btn btn--fantasma" data-accion="copiar-tabla">Copiar tabla para WhatsApp</button>'+
         '<button class="btn btn--fantasma" data-accion="imagen-tabla">'+
@@ -1221,14 +1332,25 @@
   }
 
   function vistaCalendario(){
+    var idaVuelta = ligaEsIdaVuelta();
+
     if (!estado.jornadas.length){
-      return '<p class="nota">Todavía no hay calendario. Ve a <strong>Equipos</strong>, agrega los participantes y toca “Generar calendario”.</p>';
+      var pocos = estado.equipos.length < 2;
+      return '<p class="rotulo">Calendario</p>'+
+        '<p class="nota">'+(pocos
+          ? 'Necesitás al menos 2 equipos. Agregalos en <strong>Equipos</strong>.'
+          : 'Todavía no hay calendario. Se va a generar '+(idaVuelta ? 'a ida y vuelta' : 'solo de ida')+
+            ' — el formato se cambia en <strong>Ajustes</strong>.')+'</p>'+
+        '<div class="barra-acciones">'+
+          '<button class="btn" data-accion="generar"'+(pocos?' disabled':'')+'>Generar calendario</button>'+
+        '</div>';
     }
-    var html = '<p class="rotulo">Calendario · ida y vuelta</p>';
+    var html = '<p class="rotulo">Calendario'+(idaVuelta ? ' · ida y vuelta' : ' · solo ida')+'</p>';
     estado.jornadas.forEach(function(j){
       html += '<div class="jornada"><div class="jornada__cab">'+
         '<span class="jornada__num">Jornada '+j.numero+'</span>'+
-        '<span class="jornada__etq">'+(j.vuelta===1?'Ida':'Vuelta')+'</span></div>';
+        (idaVuelta ? '<span class="jornada__etq">'+(j.vuelta===1?'Ida':'Vuelta')+'</span>' : '')+
+        '</div>';
 
       j.partidos.forEach(function(p){
         var marca = p.jugado
@@ -1254,11 +1376,17 @@
       });
       html += '</div>';
     });
+    var hayResultados = partidosLiga().some(function(x){ return x.partido.jugado; });
     html += '<div class="barra-acciones">'+
       '<button class="btn btn--fantasma" data-accion="imagen-calendario">'+
         (soportaCompartirImagen() ? 'Compartir calendario como imagen' : 'Descargar calendario como imagen')+
       '</button>'+
+      '<button class="btn btn--peligro" data-accion="generar">Regenerar calendario</button>'+
     '</div>';
+    if (hayResultados){
+      html += '<p class="nota nota--reprog">Regenerar borra todos los resultados cargados. '+
+        'Descargá un respaldo desde <strong>Ajustes</strong> antes de hacerlo.</p>';
+    }
     return html;
   }
 
@@ -1316,7 +1444,7 @@
 
     if (!f){
       if (!estado.jornadas.length){
-        return html + '<p class="nota">Todavía no hay liga. Generá el calendario en <strong>Equipos</strong> y jugá la fase regular primero.</p>';
+        return html + '<p class="nota">Todavía no hay liga. Generá el calendario en <strong>Calendario</strong> y jugá la fase regular primero.</p>';
       }
       var t = calcularTabla();
       if (t.length < 4){
@@ -1341,16 +1469,9 @@
         html += '<p class="nota nota--reprog">Faltan '+faltan+' partido'+(faltan>1?'s':'')+
           ' de la liga regular. La fase final se habilita cuando estén todos jugados.</p>';
       }
-      html += '<div class="ajustes" style="margin-top:14px">'+
-        '<div class="ajuste ajuste--ancho">'+
-          '<label class="ajuste__etq" for="selIdaVuelta">Formato de las semifinales</label>'+
-          '<select id="selIdaVuelta">'+
-            '<option value="0"'+(estado.config.faseIdaVuelta?'':' selected')+'>Partido único</option>'+
-            '<option value="1"'+(estado.config.faseIdaVuelta?' selected':'')+'>Ida y vuelta</option>'+
-          '</select>'+
-        '</div>'+
-      '</div>'+
-      '<p class="nota">La final siempre se juega a partido único.</p>';
+      html += '<p class="nota">Semifinales a <strong>'+
+        (estado.config.faseIdaVuelta ? 'ida y vuelta' : 'partido único')+
+        '</strong> y final a partido único. El formato se cambia en <strong>Ajustes</strong>.</p>';
       html += '<div class="barra-acciones">'+
         '<button class="btn" data-accion="generar-fase"'+(faltan?' disabled':'')+'>Generar fase final</button>'+
       '</div>';
@@ -1525,15 +1646,8 @@
         '<p class="nota">Puntos de juego limpio: 1 por amarilla, 3 por roja. Aquí gana el que menos suma.</p>';
     }
 
-    html += '<div class="config">'+
-      '<label for="selUmbral">Amarillas acumuladas para suspender a un jugador:</label>'+
-      '<select id="selUmbral">'+
-        [2,3,4,5].map(function(n){
-          return '<option value="'+n+'"'+(n===umbral?' selected':'')+'>'+n+'</option>';
-        }).join('')+
-      '</select>'+
-    '</div>'+
-    '<p class="nota">El conteo de amarillas es acumulado y se reinicia cada vez que el jugador cumple la sanción. '+
+    html += '<p class="nota">Suspensión cada '+umbral+' amarillas acumuladas (se cambia en <strong>Ajustes</strong>). '+
+    'El conteo se reinicia cada vez que el jugador cumple la sanción. '+
     'La expulsión directa se muestra aparte, tomada de la última jornada con resultados.</p>';
 
     return html;
@@ -1541,36 +1655,9 @@
 
   function vistaEquipos(){
     var tope = estado.config.maxJugadores;
-    var edadMax = estado.config.edadMaxima || 0;
-
-    // --- Ajustes compactos, uno al lado del otro ---
-    var html = '<p class="rotulo">Ajustes de la liga</p>'+
-      '<div class="ajustes">'+
-        '<div class="ajuste">'+
-          '<label class="ajuste__etq" for="selCupo">Jugadores por equipo</label>'+
-          '<select id="selCupo">'+
-            [5,6,7,8,10,12,15,18,20].map(function(n){
-              return '<option value="'+n+'"'+(n===tope?' selected':'')+'>'+n+'</option>';
-            }).join('')+
-          '</select>'+
-        '</div>'+
-        '<div class="ajuste">'+
-          '<label class="ajuste__etq" for="selEdadMax">Edad máxima</label>'+
-          '<select id="selEdadMax">'+
-            edadesTope().map(function(n){
-              return '<option value="'+n+'"'+(n===edadMax?' selected':'')+'>'+n+' años</option>';
-            }).join('')+
-            '<option value="0"'+(!edadMax?' selected':'')+'>Sin límite</option>'+
-          '</select>'+
-        '</div>'+
-      '</div>';
-
-    if (edadMax){
-      html += '<p class="nota">Límite vigente: nadie mayor de '+edadMax+' años puede inscribirse.</p>';
-    }
 
     // --- Alta de equipo, antes del listado ---
-    html += '<p class="rotulo" style="margin-top:20px">Equipos y plantillas</p>';
+    var html = '<p class="rotulo">Equipos y plantillas</p>';
     html += '<div class="fila" style="margin-bottom:12px">'+
       '<input class="campo" id="nuevoEquipo" placeholder="Nombre del equipo">'+
       '<button class="btn" data-accion="add-equipo">Agregar equipo</button>'+
@@ -1609,20 +1696,8 @@
     });
     html += '</div>';
 
-    html += '<p class="nota">El botón de jugadores te lleva a la plantilla de ese equipo.</p>';
-
-    // --- Botones generales, al final ---
-    var hayResultados = todosPartidos().some(function(x){ return x.partido.jugado; });
-    html += '<div class="barra-acciones">'+
-      '<button class="btn" data-accion="generar">'+(estado.jornadas.length?'Regenerar calendario':'Generar calendario')+'</button>'+
-      '<button class="btn btn--fantasma" data-accion="exportar">Descargar respaldo</button>'+
-      '<button class="btn btn--fantasma" data-accion="importar">Cargar respaldo</button>'+
-      '<button class="btn btn--peligro" data-accion="reiniciar">Borrar todo</button>'+
-    '</div>';
-
-    if (estado.jornadas.length && hayResultados){
-      html += '<p class="nota">Regenerar el calendario borra todos los resultados. Descarga un respaldo antes si quieres conservarlos.</p>';
-    }
+    html += '<p class="nota">El botón de jugadores te lleva a la plantilla de ese equipo. '+
+      'El cupo y el límite de edad se cambian en <strong>Ajustes</strong>.</p>';
     return html;
   }
 
@@ -2022,6 +2097,10 @@
       filtroJugadores = t.dataset.filtro;
       render(); return;
     }
+    if (t.dataset.vistaTabla){
+      estado.config.tablaCompleta = t.dataset.vistaTabla === 'completa';
+      guardar(); render(); return;
+    }
     if (t.dataset.abrirAlta){ abrirAltaJugador(t.dataset.abrirAlta); return; }
     if (t.dataset.editarJugador){ abrirJugador(t.dataset.editarJugador); return; }
     if (t.id === 'cerrarJugador' || t.dataset.accion === 'cancelar-jugador'){ cerrarJugador(); return; }
@@ -2088,7 +2167,7 @@
     if (t.dataset.accion === 'reiniciar'){
       if (!window.confirm('Se borran equipos, jugadores y resultados. Esto no se puede deshacer. ¿Continuar?')) return;
       estado = {nombre:'Mi Liga', equipos:[], jugadores:[], jornadas:[], logo:'', fase:null,
-                config:{maxJugadores:6, amarillasSuspension:3, edadMaxima:0, tema:'auto'}};
+                config:{maxJugadores:6, amarillasSuspension:3, edadMaxima:0, tema:'auto', ligaIdaVuelta:true}};
       pestana = 'equipos';
       guardar(); render(); return;
     }
@@ -2133,6 +2212,10 @@
     }
     if (ev.target.id === 'selUmbral'){
       estado.config.amarillasSuspension = parseInt(ev.target.value, 10) || 3;
+      guardar(); render(); return;
+    }
+    if (ev.target.id === 'selLigaIV'){
+      estado.config.ligaIdaVuelta = ev.target.value === '1';
       guardar(); render(); return;
     }
     if (ev.target.id === 'selIdaVuelta'){
@@ -2646,7 +2729,8 @@
     var alto = pad + 96 + 22 + altoCol + 34 + pad;
 
     var L = lienzo(ancho, alto), ctx = L.ctx;
-    var yTop = pad + bandaCabecera(ctx, ancho, pad, 'Calendario · ida y vuelta') + 22;
+    var yTop = pad + bandaCabecera(ctx, ancho, pad,
+      'Calendario' + (ligaEsIdaVuelta() ? ' · ida y vuelta' : ' · solo ida')) + 22;
 
     columnas.forEach(function(col, ci){
       var x = pad + ci*(anchoCol + hueco), y = yTop;
@@ -2752,6 +2836,8 @@
     if (!estado.config.edadMaxima) estado.config.edadMaxima = 0;
     if (['auto','claro','oscuro'].indexOf(estado.config.tema) < 0) estado.config.tema = 'auto';
     estado.config.faseIdaVuelta = !!estado.config.faseIdaVuelta;
+    estado.config.tablaCompleta = !!estado.config.tablaCompleta;
+    if (estado.config.ligaIdaVuelta === undefined) estado.config.ligaIdaVuelta = true;
     if (typeof estado.logo !== 'string') estado.logo = '';
     if (estado.fase && estado.fase.semis && !estado.fase.llaves){
       estado.fase.llaves = estado.fase.semis.map(function(p, i){
